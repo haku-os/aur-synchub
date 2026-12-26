@@ -346,7 +346,7 @@ sync_single_target() {
 
     # Cargar variables del objetivo
     local name="" description="" local_path="" cloud_remote="" local_btrfs_dest=""
-    local role="master" enable_watcher=false watcher_debounce=300
+    local role="master" cloud_mode="sync" enable_watcher=false watcher_debounce=300
     local git_ssot=false hybrid_bootstrap=false
     local enable_shield=true empty_folder_shield=true max_deletions_abs=100 max_deletions_pct=40
     local enable_btrfs_snapshots=false btrfs_retention_policy="gfs" cloud_trash=true
@@ -356,10 +356,11 @@ sync_single_target() {
 
     local CURRENT_TARGET="$target"
     local DRY_RUN=false
-    local MODE="sync"
+    local MODE="$cloud_mode"
     local DO_LOCAL=true
     local DO_CLOUD=true
     local FORCE_DELETE=false
+    local STRICT=false
 
     for arg in "$@"; do
         case "$arg" in
@@ -369,6 +370,7 @@ sync_single_target() {
             -r|--cloud-only) DO_LOCAL=false ;;
             --pull|--replica|--bootstrap|replica|pull) MODE="pull" ;;
             --force-delete) FORCE_DELETE=true ;;
+            --strict)     STRICT=true ;;
         esac
     done
 
@@ -418,7 +420,11 @@ sync_single_target() {
         # Paso 2/3: delta desde Google Drive (SSoT)
         if [[ "$DO_CLOUD" == true && -n "$cloud_remote" ]] && command -v rclone >/dev/null 2>&1; then
             log "Paso 2/3: Sincronizando delta desde Google Drive ($cloud_remote)..."
-            rclone "${pull_rclone_opts[@]}"
+            if ! rclone "${pull_rclone_opts[@]}"; then
+                log "ERROR: falló la descarga réplica desde $cloud_remote."
+                notify "Error synchub: $target" "Falló la réplica desde Google Drive" "critical"
+                return 1
+            fi
         fi
 
         # Paso 2b: GitHub SSoT para objetivos de código
@@ -456,6 +462,10 @@ sync_single_target() {
 
     if [[ "$empty_folder_shield" == true && $local_count -eq 0 ]]; then
         local alert="ESCUDO ACTIVADO: La carpeta local '$local_path' está vacía. Sincronización bloqueada para proteger la nube."
+        if [[ "$STRICT" == false && ! -t 0 && ! -t 1 ]]; then
+            log "REPOSO: $alert (sin TTY; saliendo en 0 para no fallar timers systemd)."
+            return 0
+        fi
         log "SEGURIDAD: $alert"
         echo -e "${RED}==================================================================${RESET}"
         echo -e "${RED}  🛡️  ESCUDO DE SEGURIDAD: CARPETA LOCAL VACÍA DETECTADA         ${RESET}"
@@ -720,13 +730,7 @@ cmd_remove() {
     sudo systemctl disable --now "synchub@${name}.timer" 2>/dev/null || true
     sudo systemctl disable --now "synchub@${name}.service" 2>/dev/null || true
 
-    # 2. Retirar symlinks
-    for u in "$HOMES_DIR"/* "$SKEL_DIR"; do
-        [[ -d "$u" ]] && sudo rm -f "$u/$name"
-    done
-    echo " [✓] Enlaces simbólicos retirados de perfiles."
-
-    # 3. Retirar archivo .conf
+    # 2. Retirar archivo .conf (los enlaces de homes y /etc/skel no los gestiona synchub)
     sudo rm -f "$conf_file"
     echo " [✓] Configuración $conf_file eliminada."
 

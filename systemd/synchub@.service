@@ -6,5 +6,6 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/synchub sync %i
+Environment=RCLONE_CONFIG=/etc/rclone/rclone.conf
+ExecStart=/usr/bin/synchub sync %i
 TimeoutStartSec=1800
