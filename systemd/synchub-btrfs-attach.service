@@ -6,7 +6,8 @@ After=run-media-omarchy-ALMACEN_BTRFS.mount z-drive-perms.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/synchub sync tries --local-only
+Environment=RCLONE_CONFIG=/etc/rclone/rclone.conf
+ExecStart=/usr/bin/synchub sync tries --local-only
 TimeoutStartSec=300
 
 [Install]

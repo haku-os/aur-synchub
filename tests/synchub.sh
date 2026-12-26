@@ -212,6 +212,12 @@ test_companion_assets() {
             pass "existe systemd/$u"
             assert_contains "systemd/$u apunta Documentation a haku-os/aur-synchub" \
                 "$(cat "$unit_path")" "Documentation=https://github.com/haku-os/aur-synchub"
+            if [[ "$u" == *.service ]]; then
+                assert_contains "systemd/$u fija Environment=RCLONE_CONFIG=/etc/rclone/rclone.conf" \
+                    "$(cat "$unit_path")" "Environment=RCLONE_CONFIG=/etc/rclone/rclone.conf"
+                assert_contains "systemd/$u llama /usr/bin/synchub" \
+                    "$(cat "$unit_path")" "ExecStart=/usr/bin/synchub "
+            fi
         else
             fail "falta systemd/$u"
         fi
@@ -303,11 +309,16 @@ EOF
         "$SYNCHUB_BIN" "$@"
     }
 
-    # 7a. Escudo carpeta vacía en vaughan (modo master)
-    if run_v2 sync vaughan >/dev/null 2>&1; then
-        fail "escudo carpeta vacía no bloqueó vaughan vacío en modo master"
+    # 7a. Escudo carpeta vacía en vaughan: sin TTY devuelve 0 (reposo systemd), con --strict devuelve 2
+    if run_v2 sync vaughan </dev/null >/dev/null 2>&1; then
+        pass "escudo carpeta vacía sin TTY sale 0 (reposo para systemd)"
     else
-        pass "escudo carpeta vacía bloqueó vaughan vacío en modo master"
+        fail "escudo carpeta vacía sin TTY debería salir 0"
+    fi
+    if run_v2 sync vaughan --strict >/dev/null 2>&1; then
+        fail "escudo carpeta vacía con --strict no bloqueó vaughan vacío"
+    else
+        pass "escudo carpeta vacía con --strict bloqueó vaughan vacío"
     fi
 
     # 7b. Bootstrap híbrido de 3 pasos en vaughan (--pull)
@@ -368,7 +379,40 @@ EOF
         fail "synchub watch tries falló"
     fi
 
-    # 7g. make DESTDIR install instala binario, 5 targets y 4 unidades
+    # 7g. synchub all --replica --poweroff CANCELA poweroff si rclone falla
+    cat > "$v2_bin/rclone" <<EOF
+#!/usr/bin/env bash
+printf 'rclone-fail %s\n' "\$*" >> "$v2_log"
+exit 7
+EOF
+    chmod +x "$v2_bin/rclone"
+    : > "$v2_log"
+    if run_v2 all --replica --poweroff >/dev/null 2>&1; then
+        fail "synchub all --replica --poweroff no debe salir 0 cuando rclone falla"
+    else
+        if grep -q 'systemctl poweroff' "$v2_log"; then
+            fail "synchub all --replica --poweroff invocó poweroff pese a fallo de rclone"
+        else
+            pass "synchub all --replica --poweroff canceló poweroff cuando rclone falló"
+        fi
+    fi
+
+    # 7h. vaughan modo normal usa rclone copy (nunca borra en Google Drive)
+    cat > "$v2_bin/rclone" <<EOF
+#!/usr/bin/env bash
+printf 'rclone %s\n' "\$*" >> "$v2_log"
+exit 0
+EOF
+    chmod +x "$v2_bin/rclone"
+    printf 'data\n' > "$v2_drive/vaughan/item.dat"
+    : > "$v2_log"
+    if run_v2 sync vaughan >/dev/null 2>&1; then
+        assert_contains "vaughan modo normal usa rclone copy" "$(cat "$v2_log")" "rclone copy ${v2_drive}/vaughan gdrive:vaughan"
+    else
+        fail "synchub sync vaughan falló en modo copy"
+    fi
+
+    # 7i. make DESTDIR install instala binario, 5 targets y 4 unidades
     local stage="$v2_root/stage"
     if make -C "$ROOT_DIR" DESTDIR="$stage" install >/dev/null; then
         [[ -x "$stage/usr/bin/synchub" \
