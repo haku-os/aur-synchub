@@ -86,17 +86,16 @@ assert_shared_contract() {
     assert_contains "ACL default $label incluye default:other::---" "$acl" "default:other::---"
 }
 
-assert_symlinks() {
+assert_no_home_or_skel_links() {
     local name="$1"
     local label="$2"
-    local target="$DRIVE_ROOT/$name"
 
     for dir in "$HOMES_DIR/alice" "$HOMES_DIR/bob" "$SKEL_DIR"; do
         local link="$dir/$name"
-        if [[ -L "$link" ]]; then
-            assert_eq "symlink $link ($label) apunta a $target" "$(readlink "$link")" "$target"
+        if [[ -e "$link" || -L "$link" ]]; then
+            fail "synchub add no debe enlazar ($label): $link"
         else
-            fail "falta symlink ($label): $link"
+            pass "sin enlace ($label): $link"
         fi
     done
 }
@@ -139,9 +138,9 @@ test_add_contract() {
     fi
 }
 
-# 2. synchub add enlaza la carpeta en todos los homes y en /etc/skel
-test_add_symlinks() {
-    assert_symlinks "proyectos" "primera ejecución"
+# 2. synchub add ya no crea enlaces en homes ni en /etc/skel
+test_add_does_not_link() {
+    assert_no_home_or_skel_links "proyectos" "primera ejecución"
 }
 
 # 3. Correr synchub add dos veces no rompe nada (idempotencia)
@@ -157,7 +156,7 @@ test_add_idempotent() {
     fi
 
     assert_shared_contract "$target" "tras segunda ejecución"
-    assert_symlinks "$name" "segunda ejecución"
+    assert_no_home_or_skel_links "$name" "segunda ejecución"
 }
 
 # 4. synchub status usa sync-status si está instalado, y si no lista objetivos
@@ -228,7 +227,7 @@ test_companion_assets() {
 }
 
 test_add_contract
-test_add_symlinks
+test_add_does_not_link
 test_add_idempotent
 test_status_with_and_without_sync_status
 test_assets_and_modes
