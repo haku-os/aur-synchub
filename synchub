@@ -406,18 +406,7 @@ cmd_add() {
     sudo setfacl -d -m u::rwx,g::rwx,g:wheel:rwx,m::rwx,o::--- "$target_dir"
     echo " [✓] Directorio creado en $target_dir (2770 root:wheel + ACLs g:wheel:rwx)"
 
-    # 2. Desplegar symlinks en todos los usuarios y /etc/skel
-    for u in "$HOMES_DIR"/* "$SKEL_DIR"; do
-        [[ ! -d "$u" ]] && continue
-        sudo ln -sfn "$target_dir" "$u/$name"
-        if [[ "$u" != "$SKEL_DIR" ]]; then
-            u_name="$(basename "$u")"
-            sudo chown -h "$u_name:$u_name" "$u/$name" 2>/dev/null || true
-        fi
-    done
-    echo " [✓] Enlaces simbólicos desplegados en perfiles de usuario y /etc/skel/"
-
-    # 3. Crear archivo .conf modular
+    # 2. Crear archivo .conf modular
     sudo tee "$conf_file" > /dev/null << EOF
 name="$name"
 description="Objetivo colaborativo $name"
@@ -434,7 +423,7 @@ EOF
     sudo chmod 644 "$conf_file"
     echo " [✓] Configuración declarativa creada en $conf_file"
 
-    # 4. Habilitar timer parametrizado
+    # 3. Habilitar timer parametrizado
     if systemctl list-unit-files | grep -q "synchub@.timer"; then
         sudo systemctl enable --now "synchub@${name}.timer"
         echo " [✓] Temporizador synchub@${name}.timer habilitado y activo."
