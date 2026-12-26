@@ -1,0 +1,14 @@
+[Unit]
+Description=Vigilante reactivo por inactividad de Synchub para %i
+Documentation=https://github.com/haku-os/aur-synchub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/synchub watch %i
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

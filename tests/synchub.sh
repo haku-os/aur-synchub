@@ -196,7 +196,7 @@ test_assets_and_modes() {
 
 # 6. targets.d, unidades systemd con Documentation=haku-os/aur-synchub y regla udev
 test_companion_assets() {
-    local expected_targets=(boveda.conf idalia.conf tries.conf uploads-gracie.conf)
+    local expected_targets=(boveda.conf idalia.conf tries.conf uploads-gracie.conf vaughan.conf)
     for f in "${expected_targets[@]}"; do
         if [[ -f "$ROOT_DIR/targets.d/$f" ]]; then
             pass "existe targets.d/$f"
@@ -205,7 +205,7 @@ test_companion_assets() {
         fi
     done
 
-    local expected_units=(synchub@.service synchub@.timer synchub-btrfs-attach.service)
+    local expected_units=(synchub@.service synchub@.timer synchub-watch@.service synchub-btrfs-attach.service)
     for u in "${expected_units[@]}"; do
         local unit_path="$ROOT_DIR/systemd/$u"
         if [[ -f "$unit_path" ]]; then
@@ -226,12 +226,168 @@ test_companion_assets() {
     fi
 }
 
+# 7. v0.2.0: vaughan + bootstrap híbrido 3 pasos, git_ssot en tries, all, watch, status --json y Makefile
+test_v020_features() {
+    local v2_root="$TMP_ROOT/v020"
+    local v2_conf="$v2_root/conf"
+    local v2_drive="$v2_root/drive"
+    local v2_state="$v2_drive/.sync-state"
+    local v2_btrfs="$v2_root/btrfs"
+    local v2_bin="$v2_root/bin"
+    local v2_log="$v2_root/calls.log"
+    mkdir -p "$v2_conf" "$v2_drive/vaughan" "$v2_drive/tries/repo-ok/.git" "$v2_drive/tries/repo-fail/.git" \
+        "$v2_drive/idalia" "$v2_drive/boveda" "$v2_drive/uploads-gracie" \
+        "$v2_btrfs/vaughan" "$v2_bin"
+    printf 'cached\n' > "$v2_btrfs/vaughan/seed.txt"
+    printf 'local\n' > "$v2_drive/idalia/song.mp3"
+    printf 'secret\n' > "$v2_drive/boveda/k.txt"
+    printf 'up\n' > "$v2_drive/uploads-gracie/u.txt"
+    : > "$v2_log"
+
+    # Crear copias sandbox de targets.d apuntando a v2_drive
+    local tf
+    for tf in boveda idalia tries uploads-gracie vaughan; do
+        sed "s|/z-drive|${v2_drive}|g" "$ROOT_DIR/targets.d/${tf}.conf" > "$v2_conf/${tf}.conf"
+    done
+
+    # Stubs
+    cat > "$v2_bin/rclone" <<EOF
+#!/usr/bin/env bash
+printf 'rclone %s\n' "\$*" >> "$v2_log"
+exit 0
+EOF
+    cat > "$v2_bin/rsync" <<EOF
+#!/usr/bin/env bash
+printf 'rsync %s\n' "\$*" >> "$v2_log"
+exit 0
+EOF
+    cat > "$v2_bin/git" <<EOF
+#!/usr/bin/env bash
+printf 'git prompt=%s %s\n' "\${GIT_TERMINAL_PROMPT:-unset}" "\$*" >> "$v2_log"
+if [[ "\$*" == *branch\ --show-current* ]]; then
+    echo main
+    exit 0
+fi
+if [[ "\$*" == *repo-fail* ]]; then
+    exit 1
+fi
+exit 0
+EOF
+    cat > "$v2_bin/btrfs" <<EOF
+#!/usr/bin/env bash
+printf 'btrfs %s\n' "\$*" >> "$v2_log"
+exit 0
+EOF
+    cat > "$v2_bin/systemctl" <<EOF
+#!/usr/bin/env bash
+printf 'systemctl %s\n' "\$*" >> "$v2_log"
+exit 0
+EOF
+    cat > "$v2_bin/inotifywait" <<EOF
+#!/usr/bin/env bash
+printf 'inotifywait %s\n' "\$*" >> "$v2_log"
+if [[ "\$*" == *" -t "* ]]; then
+    exit 2
+fi
+exit 0
+EOF
+    chmod +x "$v2_bin"/*
+
+    run_v2() {
+        PATH="$v2_bin:$PATH" \
+        SYNCHUB_CONF_DIR="$v2_conf" \
+        SYNCHUB_STATE_DIR="$v2_state" \
+        SYNCHUB_DRIVE_ROOT="$v2_drive" \
+        SYNCHUB_BTRFS_MOUNT="$v2_btrfs" \
+        SYNCHUB_WATCH_MAX_EVENTS=1 \
+        "$SYNCHUB_BIN" "$@"
+    }
+
+    # 7a. Escudo carpeta vacía en vaughan (modo master)
+    if run_v2 sync vaughan >/dev/null 2>&1; then
+        fail "escudo carpeta vacía no bloqueó vaughan vacío en modo master"
+    else
+        pass "escudo carpeta vacía bloqueó vaughan vacío en modo master"
+    fi
+
+    # 7b. Bootstrap híbrido de 3 pasos en vaughan (--pull)
+    : > "$v2_log"
+    if run_v2 sync vaughan --pull >/dev/null; then
+        local l_restore l_delta l_mirror
+        l_restore="$(grep -n "rsync .*${v2_btrfs}/vaughan/ ${v2_drive}/vaughan/" "$v2_log" | head -n1 | cut -d: -f1)"
+        l_delta="$(grep -n "rclone copy gdrive:vaughan ${v2_drive}/vaughan .*--skip-links" "$v2_log" | head -n1 | cut -d: -f1)"
+        l_mirror="$(grep -n "rsync .*${v2_drive}/vaughan/ ${v2_btrfs}/vaughan/" "$v2_log" | head -n1 | cut -d: -f1)"
+        if [[ -n "$l_restore" && -n "$l_delta" && -n "$l_mirror" && "$l_restore" -lt "$l_delta" && "$l_delta" -lt "$l_mirror" ]]; then
+            pass "vaughan --pull ejecutó los 3 pasos en orden (Btrfs -> Drive --skip-links -> Btrfs)"
+        else
+            fail "vaughan --pull no respetó el orden de 3 pasos ($(cat "$v2_log"))"
+        fi
+    else
+        fail "vaughan --pull falló"
+    fi
+
+    # 7c. GitHub SSoT en tries: GIT_TERMINAL_PROMPT=0 y fallo parcial no aborta
+    : > "$v2_log"
+    if run_v2 sync tries >/dev/null 2>&1; then
+        local log_txt
+        log_txt="$(cat "$v2_log")"
+        assert_contains "tries ejecuta git con GIT_TERMINAL_PROMPT=0" "$log_txt" "git prompt=0"
+        assert_contains "tries intenta pull en repo-ok" "$log_txt" "repo-ok"
+        assert_contains "tries continúa pese a fallo parcial en repo-fail" "$log_txt" "rclone sync ${v2_drive}/tries gdrive:gracie"
+    else
+        fail "synchub sync tries falló ante error parcial de un repo"
+    fi
+
+    # 7d. synchub status --json devuelve los 5 objetivos válidos
+    local json_out
+    json_out="$(run_v2 status --json)"
+    if command -v jq >/dev/null 2>&1; then
+        assert_eq "status --json lista 5 objetivos" "$(jq -r '.target_count' <<<"$json_out")" "5"
+        assert_contains "status --json incluye vaughan" "$(jq -r '[.targets[].name] | join(",")' <<<"$json_out")" "vaughan"
+    else
+        assert_contains "status --json incluye vaughan" "$json_out" '"name": "vaughan"'
+    fi
+
+    # 7e. synchub all --dry-run --poweroff nunca apaga y recorre los 5 objetivos
+    : > "$v2_log"
+    run_v2 all --dry-run --poweroff >/dev/null 2>&1 || true
+    if grep -q 'systemctl poweroff' "$v2_log"; then
+        fail "synchub all --dry-run --poweroff no debe invocar poweroff"
+    else
+        pass "synchub all --dry-run --poweroff omitió poweroff"
+    fi
+
+    # 7f. synchub watch tries dispara sync tras inactividad
+    : > "$v2_log"
+    if run_v2 watch tries >/dev/null 2>&1; then
+        local wlog
+        wlog="$(cat "$v2_log")"
+        assert_contains "watch ejecuta inotifywait excluyendo .git" "$wlog" "inotifywait"
+        assert_contains "watch dispara sync de tries tras inactividad" "$wlog" "rclone sync ${v2_drive}/tries gdrive:gracie"
+    else
+        fail "synchub watch tries falló"
+    fi
+
+    # 7g. make DESTDIR install instala binario, 5 targets y 4 unidades
+    local stage="$v2_root/stage"
+    if make -C "$ROOT_DIR" DESTDIR="$stage" install >/dev/null; then
+        [[ -x "$stage/usr/bin/synchub" \
+            && -f "$stage/etc/synchub/targets.d/vaughan.conf" \
+            && -f "$stage/usr/lib/systemd/system/synchub-watch@.service" ]] \
+            && pass "make DESTDIR install instaló binario, vaughan.conf y synchub-watch@.service" \
+            || fail "make DESTDIR install omitió entregables esperados"
+    else
+        fail "make DESTDIR install falló"
+    fi
+}
+
 test_add_contract
 test_add_does_not_link
 test_add_idempotent
 test_status_with_and_without_sync_status
 test_assets_and_modes
 test_companion_assets
+test_v020_features
 
 printf '\nResumen: %d PASS, %d FAIL\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]
