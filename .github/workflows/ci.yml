@@ -16,8 +16,9 @@ jobs:
         run: |
           bash -n synchub
           shellcheck -x -S error synchub
+          sudo groupadd -f wheel
           if [ -d tests ]; then
             for t in tests/*.sh; do
-              if [ -f "$t" ]; then bash "$t"; fi
+              if [ -f "$t" ]; then sudo bash "$t"; fi
             done
           fi
