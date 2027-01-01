@@ -196,7 +196,7 @@ test_assets_and_modes() {
 
 # 6. targets.d, unidades systemd con Documentation=haku-os/aur-synchub y regla udev
 test_companion_assets() {
-    local expected_targets=(boveda.conf idalia.conf tries.conf uploads-gracie.conf vaughan.conf)
+    local expected_targets=(boveda.conf idalia.conf tries.conf)
     for f in "${expected_targets[@]}"; do
         if [[ -f "$ROOT_DIR/targets.d/$f" ]]; then
             pass "existe targets.d/$f"
@@ -250,11 +250,29 @@ test_v020_features() {
     printf 'up\n' > "$v2_drive/uploads-gracie/u.txt"
     : > "$v2_log"
 
-    # Crear copias sandbox de targets.d apuntando a v2_drive
+    # Crear copias sandbox de targets.d apuntando a v2_drive (y fixture vaughan para probar modo copy)
     local tf
-    for tf in boveda idalia tries uploads-gracie vaughan; do
+    for tf in boveda idalia tries; do
         sed "s|/z-drive|${v2_drive}|g" "$ROOT_DIR/targets.d/${tf}.conf" > "$v2_conf/${tf}.conf"
     done
+    cat > "$v2_conf/vaughan.conf" <<EOF
+name="vaughan"
+description="Test fixture copy mode"
+local_path="${v2_drive}/vaughan"
+cloud_remote="gdrive:vaughan"
+local_btrfs_dest="vaughan"
+role="master"
+cloud_mode="copy"
+interval="30min"
+boot_delay="10min"
+enable_watcher=false
+enable_shield=true
+empty_folder_shield=true
+hybrid_bootstrap=true
+enable_btrfs_snapshots=true
+btrfs_retention_policy="gfs"
+cloud_trash=true
+EOF
 
     # Stubs
     cat > "$v2_bin/rclone" <<EOF
@@ -353,7 +371,7 @@ EOF
     local json_out
     json_out="$(run_v2 status --json)"
     if command -v jq >/dev/null 2>&1; then
-        assert_eq "status --json lista 5 objetivos" "$(jq -r '.target_count' <<<"$json_out")" "5"
+        assert_eq "status --json lista 4 objetivos" "$(jq -r '.target_count' <<<"$json_out")" "4"
         assert_contains "status --json incluye vaughan" "$(jq -r '[.targets[].name] | join(",")' <<<"$json_out")" "vaughan"
     else
         assert_contains "status --json incluye vaughan" "$json_out" '"name": "vaughan"'
@@ -412,13 +430,15 @@ EOF
         fail "synchub sync vaughan falló en modo copy"
     fi
 
-    # 7i. make DESTDIR install instala binario, 5 targets y 4 unidades
+    # 7i. make DESTDIR install instala binario, targets activos y 4 unidades
     local stage="$v2_root/stage"
     if make -C "$ROOT_DIR" DESTDIR="$stage" install >/dev/null; then
         [[ -x "$stage/usr/bin/synchub" \
-            && -f "$stage/etc/synchub/targets.d/vaughan.conf" \
+            && -f "$stage/etc/synchub/targets.d/boveda.conf" \
+            && ! -e "$stage/etc/synchub/targets.d/uploads-gracie.conf" \
+            && ! -e "$stage/etc/synchub/targets.d/vaughan.conf" \
             && -f "$stage/usr/lib/systemd/system/synchub-watch@.service" ]] \
-            && pass "make DESTDIR install instaló binario, vaughan.conf y synchub-watch@.service" \
+            && pass "make DESTDIR install instaló binario, boveda.conf y synchub-watch@.service" \
             || fail "make DESTDIR install omitió entregables esperados"
     else
         fail "make DESTDIR install falló"
