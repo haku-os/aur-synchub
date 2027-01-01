@@ -256,11 +256,22 @@ test_v020_features() {
         sed "s|/z-drive|${v2_drive}|g" "$ROOT_DIR/targets.d/${tf}.conf" > "$v2_conf/${tf}.conf"
     done
     cat > "$v2_conf/vaughan.conf" <<EOF
-LOCAL="${v2_drive}/vaughan"
-REMOTO="gdrive:vaughan"
-TIPO="copy"
-USAR_ALMACEN="true"
-SUBDIR_ALMACEN="vaughan"
+name="vaughan"
+description="Test fixture copy mode"
+local_path="${v2_drive}/vaughan"
+cloud_remote="gdrive:vaughan"
+local_btrfs_dest="vaughan"
+role="master"
+cloud_mode="copy"
+interval="30min"
+boot_delay="10min"
+enable_watcher=false
+enable_shield=true
+empty_folder_shield=true
+hybrid_bootstrap=true
+enable_btrfs_snapshots=true
+btrfs_retention_policy="gfs"
+cloud_trash=true
 EOF
 
     # Stubs
@@ -360,7 +371,7 @@ EOF
     local json_out
     json_out="$(run_v2 status --json)"
     if command -v jq >/dev/null 2>&1; then
-        assert_eq "status --json lista 5 objetivos" "$(jq -r '.target_count' <<<"$json_out")" "5"
+        assert_eq "status --json lista 4 objetivos" "$(jq -r '.target_count' <<<"$json_out")" "4"
         assert_contains "status --json incluye vaughan" "$(jq -r '[.targets[].name] | join(",")' <<<"$json_out")" "vaughan"
     else
         assert_contains "status --json incluye vaughan" "$json_out" '"name": "vaughan"'
