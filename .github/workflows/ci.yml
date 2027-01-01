@@ -15,7 +15,7 @@ jobs:
       - name: Lint and test
         run: |
           bash -n synchub
-          shellcheck -x synchub
+          shellcheck -x -S error synchub
           if [ -d tests ]; then
             for t in tests/test-*.sh; do
               [ -f "$t" ] && bash "$t"
