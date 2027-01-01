@@ -17,7 +17,7 @@ jobs:
           bash -n synchub
           shellcheck -x -S error synchub
           if [ -d tests ]; then
-            for t in tests/test-*.sh; do
-              [ -f "$t" ] && bash "$t"
+            for t in tests/*.sh; do
+              if [ -f "$t" ]; then bash "$t"; fi
             done
           fi
