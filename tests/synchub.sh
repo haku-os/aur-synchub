@@ -196,7 +196,7 @@ test_assets_and_modes() {
 
 # 6. targets.d, unidades systemd con Documentation=haku-os/aur-synchub y regla udev
 test_companion_assets() {
-    local expected_targets=(boveda.conf idalia.conf tries.conf uploads-gracie.conf vaughan.conf)
+    local expected_targets=(boveda.conf idalia.conf tries.conf)
     for f in "${expected_targets[@]}"; do
         if [[ -f "$ROOT_DIR/targets.d/$f" ]]; then
             pass "existe targets.d/$f"
@@ -250,11 +250,18 @@ test_v020_features() {
     printf 'up\n' > "$v2_drive/uploads-gracie/u.txt"
     : > "$v2_log"
 
-    # Crear copias sandbox de targets.d apuntando a v2_drive
+    # Crear copias sandbox de targets.d apuntando a v2_drive (y fixture vaughan para probar modo copy)
     local tf
-    for tf in boveda idalia tries uploads-gracie vaughan; do
+    for tf in boveda idalia tries; do
         sed "s|/z-drive|${v2_drive}|g" "$ROOT_DIR/targets.d/${tf}.conf" > "$v2_conf/${tf}.conf"
     done
+    cat > "$v2_conf/vaughan.conf" <<EOF
+LOCAL="${v2_drive}/vaughan"
+REMOTO="gdrive:vaughan"
+TIPO="copy"
+USAR_ALMACEN="true"
+SUBDIR_ALMACEN="vaughan"
+EOF
 
     # Stubs
     cat > "$v2_bin/rclone" <<EOF
@@ -412,13 +419,15 @@ EOF
         fail "synchub sync vaughan falló en modo copy"
     fi
 
-    # 7i. make DESTDIR install instala binario, 5 targets y 4 unidades
+    # 7i. make DESTDIR install instala binario, targets activos y 4 unidades
     local stage="$v2_root/stage"
     if make -C "$ROOT_DIR" DESTDIR="$stage" install >/dev/null; then
         [[ -x "$stage/usr/bin/synchub" \
-            && -f "$stage/etc/synchub/targets.d/vaughan.conf" \
+            && -f "$stage/etc/synchub/targets.d/boveda.conf" \
+            && ! -e "$stage/etc/synchub/targets.d/uploads-gracie.conf" \
+            && ! -e "$stage/etc/synchub/targets.d/vaughan.conf" \
             && -f "$stage/usr/lib/systemd/system/synchub-watch@.service" ]] \
-            && pass "make DESTDIR install instaló binario, vaughan.conf y synchub-watch@.service" \
+            && pass "make DESTDIR install instaló binario, boveda.conf y synchub-watch@.service" \
             || fail "make DESTDIR install omitió entregables esperados"
     else
         fail "make DESTDIR install falló"
